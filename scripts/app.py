@@ -1,3 +1,10 @@
+import sys
+import os
+from pathlib import Path
+
+# Add parent directory to path to import db.py
+sys.path.insert(0, str(Path(__file__).parent.parent))
+
 import streamlit as st
 import pandas as pd
 import plotly.express as px

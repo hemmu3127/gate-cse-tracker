@@ -1,0 +1,16 @@
+[client]
+showErrorDetails = false
+maxMessageSize = 200
+
+[server]
+headless = true
+enableCORS = false
+enableXsrfProtection = true
+port = 8501
+
+[theme]
+primaryColor = "#FF6B6B"
+backgroundColor = "#F8F9FA"
+secondaryBackgroundColor = "#E8EAED"
+textColor = "#262730"
+font = "sans serif"

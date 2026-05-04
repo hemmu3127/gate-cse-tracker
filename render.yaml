@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: gate-cse-tracker
+    env: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run scripts/app.py --server.port=$PORT --server.address=0.0.0.0
+    pythonVersion: 3.11
+    envVars:
+      - key: STREAMLIT_SERVER_HEADLESS
+        value: true
+      - key: STREAMLIT_SERVER_ENABLECORS
+        value: false

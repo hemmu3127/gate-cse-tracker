@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "gate-cse-tracker"
+version = "1.0.0"
+description = "Modern Streamlit app for GATE CSE preparation tracking with SQLite persistence"
+readme = "README.md"
+requires-python = ">=3.9"
+authors = [
+    {name = "GATE Tracker", email = "tracker@gate.edu"}
+]
+keywords = ["streamlit", "gate", "cse", "tracker", "sqlite"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+]
+
+dependencies = [
+    "streamlit>=1.32.0",
+    "pandas>=2.2.0",
+    "plotly>=5.18.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0",
+    "black>=23.0",
+    "flake8>=6.0",
+]
+
+[project.urls]
+Repository = "https://github.com/yourusername/gate-cse-tracker"
+Issues = "https://github.com/yourusername/gate-cse-tracker/issues"
+
+[tool.black]
+line-length = 100
+target-version = ['py39']
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = "test_*.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["."]

@@ -1,63 +1,249 @@
 # GATE CSE Preparation Tracker
 
-A local-first GATE CSE study workspace with a React dashboard, Express API, and SQLite as the live data store. Existing tracker records remain in `gate_cse_tracker.db`; the API opens that same project-root database and creates missing feature tables without replacing existing tables or rows.
+A local-first study workspace for GATE CSE preparation. It combines a React dashboard, an Express API, and SQLite storage to help you plan study sessions, log progress, track mock tests, and identify weak topics.
 
 ## Features
 
-- Dashboard with saved focus-session history, streak, GATE exam countdown, separate daily-log and focus-timer totals, weekly chart, subject accuracy, recent logs, and planner summaries.
-- Overview daily activity summary with a selectable date, separate totals for daily-log study time and completed focus-session time, and the individual entries for that day.
-- Focus timer with saved subject/topic sessions, an expandable searchable saved-topic library, and early-save support; strict focus mode adds fullscreen, removes pause/stop controls, and requests a screen wake lock where supported. The timer continues if you switch apps, but a browser app cannot block Windows shortcuts or app switching.
-- Daily study entries accept arbitrary non-negative decimal hours, preserve that precision in totals and history, and include topic deadlines with edit/delete controls, automatic PYQ accuracy calculation, and searchable/filterable history.
-- Dedicated subject insights with accuracy analysis, practice trends, and next-step recommendations.
-- Topic-level analysis combining study logs, focus sessions, DPPs, subject tests, and mock tests.
-- Global search across logs, tests, notes, DPPs, and planner sessions with date filters.
-- Monthly calendar planner with estimated durations, optional start/end time slots, optional study links, date-specific details, edit support, and automatic daily-entry logging when a session is completed.
-- Overview planner summary can be filtered to a selected date, shows that day's planned/completed counts, and lets you complete sessions or open their study links.
-- Spaced-revision reminders with configurable intervals, due-topic reminders on the Overview, and a one-click action to reschedule after review.
-- Mock-test mistake journal linked to saved mock attempts, including mistake type, reason, correct approach, and an action to create a revision task in Pending DPPs.
-- Weekly study goals for hours, topics, PYQs, and tests, with actuals calculated from saved logs, focus sessions, and test records plus a progress review.
-- Editable DPP assignments, practice-test attempts, and full mock results, with completion controls for DPPs.
-- Date-based planner with priorities and completion states.
-- Topic notes with video and resource links.
-- Subject reports, weak-topic identification, CSV export, and a print-ready PDF export with charts.
-- Subject suggestions include Aptitude Maths, Engineering Maths, and Discrete Maths; saved topics are suggested from existing tracker records.
+- Dashboard, study streak, GATE countdown, and weekly study trend
+- Calendar-based study planner with priorities, time slots, links, and notes
+- Focus timer with strict fullscreen mode and completed-session history
+- Daily study logs with hours, PYQs, accuracy, and topic deadlines
+- Mock tests, practice tests, DPP tracking, and mistake journals
+- Topic analysis, weak-area reports, weekly goals, and spaced revision reminders
+- Notes and resources with topic-based search
+- CSV export and print-ready PDF reports
+- Account login and local SQLite data storage
 
-## Run locally
+## Technology Stack
 
-Requirements: Node.js 18+ and npm.
+- **Frontend:** React 18, Vite, Recharts
+- **Backend:** Node.js, Express
+- **Database:** SQLite
+- **Package management:** npm
+
+## Requirements
+
+Install the following before starting:
+
+- [Node.js](https://nodejs.org/) 18 or newer
+- npm 9 or newer (included with Node.js)
+- Git
+
+You can verify your tools:
+
+```powershell
+node --version
+npm --version
+git --version
+```
+
+## Installation
+
+### 1. Clone the repository
+
+```powershell
+git clone https://github.com/hemmu3127/gate-cse-tracker.git
+cd gate-cse-tracker
+```
+
+If you already downloaded the project, open a terminal in the project folder instead.
+
+### 2. Install dependencies
+
+On Windows:
 
 ```powershell
 npm install
 npm --prefix backend install
 npm --prefix frontend install
+```
+
+For a reproducible installation from the lockfiles:
+
+```powershell
+npm ci
+npm --prefix backend ci
+npm --prefix frontend ci
+```
+
+### 3. Start the application
+
+```powershell
 npm run dev
 ```
 
-The React app runs at `http://localhost:5173` and the SQLite-backed API at `http://localhost:5001`. The root `npm run dev` starts both processes. For a production build, run `npm run build` and then `npm start`; Express serves the built frontend and API together.
+Keep this terminal open. It starts both services:
 
-On Windows, you can also double-click `run-app.bat` in the project folder to start both the frontend and backend. Keep the command window open while using the app; press Ctrl+C in that window to stop both services. Install dependencies first with `npm install`, `npm --prefix backend install`, and `npm --prefix frontend install` if they have not already been installed.
+| Service | Address |
+| --- | --- |
+| React frontend | http://localhost:5173 |
+| Express API | http://localhost:5001 |
 
-The API uses `gate_cse_tracker.db` at the repository root by default. Set `SQLITE_DB_PATH` to use a different existing SQLite file, `PORT` to change the API port, or `APP_TIME_ZONE` to change the date-only calendar timezone (defaults to `Asia/Kolkata`). Do not remove the database file if you want to keep your study history.
+Open **http://localhost:5173** in your browser.
 
-## API overview
+### Windows quick start
 
-- `GET /api/dashboard`
-- `GET, POST, PUT, DELETE /api/daily-logs`
-- `GET, POST, DELETE /api/mock-tests`
-- `GET, POST, DELETE /api/practice-tests`
-- `GET, POST, PATCH, DELETE /api/pending-dpps`
-- `GET, POST, PATCH, DELETE /api/planner-events`
-- `GET, POST /api/focus-sessions`
-- `GET /api/topics`
-- `GET /api/topic-analysis`
-- `GET, POST, PATCH, DELETE /api/topic-reviews`
-- `GET, POST, DELETE /api/mock-mistakes`
-- `POST /api/mock-mistakes/:id/create-task`
-- `GET, PUT /api/weekly-goals`
-- `PUT /api/settings/gate-date`
-- `GET, POST, PATCH, DELETE /api/topic-deadlines`
-- `GET, POST, PUT, DELETE /api/notes` (saving an existing subject/topic updates that note)
-- `GET /api/reports`
-- `GET /api/health`
+After installing dependencies once, double-click `run-app.bat` in the project folder. It starts the frontend and backend together.
 
-All feature data is read from and written to the same SQLite database used by the original app.
+To stop the application, press `Ctrl+C` in the terminal opened by `run-app.bat`.
+
+## First Login
+
+Create a new account from the registration screen, or sign in with the default local account created on first startup:
+
+```text
+Email: admin@gate.local
+Password: gate123
+```
+
+Change the default credentials and authentication secret before exposing the app outside your own computer. See [Environment Variables](#environment-variables).
+
+## Database and Data
+
+The app uses a SQLite database stored at:
+
+```text
+gate_cse_tracker.db
+```
+
+The database is created automatically if it does not exist. Missing tables and columns are added on startup, and existing study records are preserved.
+
+**Back up your data regularly**
+
+1. Stop the application.
+2. Copy `gate_cse_tracker.db` to a safe location.
+
+Do not delete the database file if you want to keep your saved logs and progress.
+
+## Environment Variables
+
+Create a `.env` file in the project root if you need to customize the server.
+
+```dotenv
+PORT=5001
+SQLITE_DB_PATH=gate_cse_tracker.db
+APP_TIME_ZONE=Asia/Kolkata
+JWT_SECRET=replace-with-a-long-random-secret
+DEFAULT_USER_EMAIL=admin@gate.local
+DEFAULT_USER_PASSWORD=gate123
+DEFAULT_USER_NAME=Legacy User
+```
+
+| Variable | Purpose | Default |
+| --- | --- | --- |
+| `PORT` | Express API port | `5001` |
+| `SQLITE_DB_PATH` | SQLite database path | Project-root `gate_cse_tracker.db` |
+| `APP_TIME_ZONE` | Date-only calendar timezone | `Asia/Kolkata` |
+| `JWT_SECRET` | Signs login sessions | Local development secret |
+| `DEFAULT_USER_EMAIL` | Default account email | `admin@gate.local` |
+| `DEFAULT_USER_PASSWORD` | Default account password | `gate123` |
+| `DEFAULT_USER_NAME` | Default account name | `Legacy User` |
+
+If `SQLITE_DB_PATH` is relative, it is resolved from the project root.
+
+## Production-style Local Run
+
+Create the frontend build, then start Express:
+
+```powershell
+npm run build
+npm start
+```
+
+With the default settings, open **http://localhost:5001**. Express serves both the built React app and the API.
+
+## Useful Commands
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start frontend and backend in development mode |
+| `npm run dev:frontend` | Start only the React frontend |
+| `npm run dev:backend` | Start only the Express backend |
+| `npm run build` | Build the React frontend |
+| `npm start` | Run the production-style Express server |
+
+## API Health Check
+
+Verify that the backend and database are available:
+
+```powershell
+curl http://localhost:5001/api/health
+```
+
+Expected response:
+
+```json
+{"ok":true,"database":"gate_cse_tracker.db"}
+```
+
+## Troubleshooting
+
+### Port 5001 or 5173 is already in use
+
+Stop the process using that port or choose a different API port:
+
+```dotenv
+PORT=5002
+```
+
+After changing `PORT`, restart both services.
+
+### The frontend cannot reach the API
+
+Confirm that both services are running and open:
+
+- http://localhost:5173
+- http://localhost:5001/api/health
+
+Use `npm run dev` instead of starting only one service.
+
+### `npm` or `node` is not recognized
+
+Install or reinstall Node.js 18+, close and reopen the terminal, then verify:
+
+```powershell
+node --version
+npm --version
+```
+
+### Native SQLite installation fails
+
+Try a clean dependency install:
+
+```powershell
+rm -Recurse -Force node_modules, backend\node_modules, frontend\node_modules -ErrorAction SilentlyContinue
+npm ci
+npm --prefix backend ci
+npm --prefix frontend ci
+```
+
+In PowerShell, `rm -Recurse -Force` is equivalent to targeted directory deletion. Verify the folder names before running cleanup commands.
+
+### Login session or authentication errors
+
+If you changed `JWT_SECRET` after logging in, log out and sign in again. You can also register a new account and continue with a fresh local profile.
+
+## Project Structure
+
+```text
+gate-cse-tracker/
+├── backend/
+│   └── src/
+│       └── server.js       # Express API and SQLite schema
+├── frontend/
+│   └── src/
+│       ├── App.jsx         # React application
+│       └── styles.css      # Interface styles
+├── gate_cse_tracker.db     # Local SQLite database
+├── package.json            # Root development scripts
+├── run-app.bat             # Windows quick-start script
+└── README.md
+```
+
+## Contributing
+
+1. Create a branch.
+2. Make focused changes.
+3. Build the frontend with `npm run build`.
+4. Test the app locally.
+5. Commit and open a pull request.

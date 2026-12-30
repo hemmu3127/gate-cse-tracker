@@ -14,3 +14,8 @@ build/
 .env
 uv.lock
 .streamlit/secrets.toml
+
+node_modules/
+frontend/dist/
+gate_cse_tracker.db
+

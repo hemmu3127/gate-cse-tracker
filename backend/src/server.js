@@ -85,6 +85,7 @@ async function ensureSchema() {
     `CREATE TABLE IF NOT EXISTS app_settings (key TEXT PRIMARY KEY, value TEXT)`,
     `CREATE TABLE IF NOT EXISTS topic_reviews (id INTEGER PRIMARY KEY AUTOINCREMENT, subject TEXT NOT NULL, topic TEXT NOT NULL, interval_days INTEGER NOT NULL, next_review_date TEXT NOT NULL, last_reviewed_date TEXT DEFAULT NULL, notes TEXT DEFAULT '', created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP, UNIQUE(subject, topic))`,
     `CREATE TABLE IF NOT EXISTS mock_test_mistakes (id INTEGER PRIMARY KEY AUTOINCREMENT, mock_test_id INTEGER NOT NULL, question_ref TEXT DEFAULT '', subject TEXT DEFAULT '', topic TEXT DEFAULT '', mistake_type TEXT DEFAULT '', reason TEXT DEFAULT '', correct_approach TEXT DEFAULT '', revision_task_id INTEGER DEFAULT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
+    `CREATE TABLE IF NOT EXISTS mock_test_schedules (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, event_date TEXT NOT NULL, start_time TEXT DEFAULT '', end_time TEXT DEFAULT '', duration_minutes INTEGER DEFAULT 180, subject TEXT DEFAULT 'Full syllabus', notes TEXT DEFAULT '', status TEXT DEFAULT 'Scheduled', result_mock_id INTEGER DEFAULT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
     `CREATE TABLE IF NOT EXISTS weekly_goals (id INTEGER PRIMARY KEY AUTOINCREMENT, week_start TEXT NOT NULL UNIQUE, study_hours REAL NOT NULL DEFAULT 5, topics INTEGER NOT NULL DEFAULT 5, pyqs INTEGER NOT NULL DEFAULT 100, tests INTEGER NOT NULL DEFAULT 3, updated_at TEXT DEFAULT CURRENT_TIMESTAMP)`,
   ];
   for (const sql of statements) await run(sql);
@@ -102,6 +103,9 @@ async function ensureSchema() {
   if (!columns.some((column) => column.name === 'source_focus_session_id')) {
     await run('ALTER TABLE daily_logs ADD COLUMN source_focus_session_id INTEGER DEFAULT NULL');
   }
+  if (!columns.some((column) => column.name === 'session_type')) {
+    await run("ALTER TABLE daily_logs ADD COLUMN session_type TEXT DEFAULT 'Study'");
+  }
   const testColumns = await all('PRAGMA table_info(mock_tests)');
   const migrations = {
     correct_answers: 'INTEGER DEFAULT 0', marks_obtained: 'REAL DEFAULT 0', wrong_answers: 'INTEGER DEFAULT 0',
@@ -117,10 +121,13 @@ async function ensureSchema() {
     ['planner_events', 'link_url', "TEXT DEFAULT ''"],
     ['planner_events', 'start_time', "TEXT DEFAULT ''"],
     ['planner_events', 'end_time', "TEXT DEFAULT ''"],
+    ['planner_events', 'source_review_id', 'INTEGER DEFAULT NULL'],
+    ['planner_events', 'session_type', "TEXT DEFAULT 'Study'"],
   ]) {
     const tableColumns = await all(`PRAGMA table_info(${table})`);
     if (!tableColumns.some((column) => column.name === name)) await run(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
   }
+  await run("UPDATE planner_events SET session_type='Revision' WHERE source_review_id IS NOT NULL AND session_type='Study'");
 }
 
 app.use(cors());
@@ -220,11 +227,12 @@ async function savePlannerCompletion(eventId, completed) {
   if (!event) return null;
   await run('UPDATE planner_events SET completed = ? WHERE id = ?', [completed ? 1 : 0, eventId]);
   if (completed) {
+    const sessionType = event.session_type === 'Revision' || event.source_review_id ? 'Revision' : 'Study';
     await run(
-      `INSERT INTO daily_logs (date,subject,topic,hours,pyqs_attempted,pyqs_correct,accuracy,difficulty,source_event_id)
-       SELECT ?,?,?,?,?,?,?,?,?
+      `INSERT INTO daily_logs (date,subject,topic,hours,pyqs_attempted,pyqs_correct,accuracy,difficulty,source_event_id,session_type)
+       SELECT ?,?,?,?,?,?,?,?,?,?
        WHERE NOT EXISTS (SELECT 1 FROM daily_logs WHERE source_event_id = ?)`,
-      [today(), event.subject, event.topic || '', number(event.hours), 0, 0, 0, 'Medium', eventId, eventId],
+      [today(), event.subject, event.topic || '', number(event.hours), 0, 0, 0, 'Medium', eventId, sessionType, eventId],
     );
   } else {
     await run('DELETE FROM daily_logs WHERE source_event_id = ?', [eventId]);
@@ -263,6 +271,7 @@ app.get('/api/topics', asyncRoute(async (req, res) => {
     UNION SELECT subject, topic FROM topic_notes WHERE TRIM(COALESCE(topic, '')) <> ''
     UNION SELECT subject, topic FROM planner_events WHERE TRIM(COALESCE(topic, '')) <> ''
     UNION SELECT subject, topic FROM topic_deadlines WHERE TRIM(COALESCE(topic, '')) <> ''
+    UNION SELECT subject, topic FROM topic_reviews WHERE TRIM(COALESCE(topic, '')) <> ''
     UNION SELECT subject, topic FROM mock_tests WHERE TRIM(COALESCE(topic, '')) <> ''
     UNION SELECT subject, topic FROM practice_tests WHERE TRIM(COALESCE(topic, '')) <> ''
     UNION SELECT subject, topic FROM pending_dpps WHERE TRIM(COALESCE(topic, '')) <> ''
@@ -386,6 +395,57 @@ app.delete('/api/mock-tests/:id', asyncRoute(async (req, res) => {
   if (!result.changes) return notFound(res); res.status(204).end();
 }));
 
+app.get('/api/mock-schedules', asyncRoute(async (req, res) => res.json(await all('SELECT * FROM mock_test_schedules ORDER BY event_date,start_time,id'))));
+app.post('/api/mock-schedules', asyncRoute(async (req, res) => {
+  const p = req.body;
+  const date = text(p.eventDate);
+  const name = text(p.name);
+  const startTime = text(p.startTime);
+  const endTime = text(p.endTime);
+  const durationMinutes = Math.max(1, Math.floor(number(p.durationMinutes, 180)));
+  if (!validateDate(date) || !name) return res.status(400).json({ message: 'Enter a mock name and valid calendar date.' });
+  if (Boolean(startTime) !== Boolean(endTime) || (startTime && (!validateTime(startTime) || !validateTime(endTime) || endTime <= startTime))) {
+    return res.status(400).json({ message: 'Enter both start and end time, and make sure the end time is after the start time.' });
+  }
+  const result = await run(
+    'INSERT INTO mock_test_schedules (name,event_date,start_time,end_time,duration_minutes,subject,notes,status,updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
+    [name, date, startTime, endTime, durationMinutes, text(p.subject, 'Full syllabus'), text(p.notes), 'Scheduled', new Date().toISOString()],
+  );
+  res.status(201).json(await one('SELECT * FROM mock_test_schedules WHERE id=?', [result.id]));
+}));
+app.put('/api/mock-schedules/:id', asyncRoute(async (req, res) => {
+  const p = req.body;
+  const id = number(req.params.id);
+  const date = text(p.eventDate);
+  const name = text(p.name);
+  const startTime = text(p.startTime);
+  const endTime = text(p.endTime);
+  const durationMinutes = Math.max(1, Math.floor(number(p.durationMinutes, 180)));
+  if (!validateDate(date) || !name) return res.status(400).json({ message: 'Enter a mock name and valid calendar date.' });
+  if (Boolean(startTime) !== Boolean(endTime) || (startTime && (!validateTime(startTime) || !validateTime(endTime) || endTime <= startTime))) {
+    return res.status(400).json({ message: 'Enter both start and end time, and make sure the end time is after the start time.' });
+  }
+  const existing = await one('SELECT id FROM mock_test_schedules WHERE id=?', [id]);
+  if (!existing) return notFound(res);
+  await run(
+    'UPDATE mock_test_schedules SET name=?,event_date=?,start_time=?,end_time=?,duration_minutes=?,subject=?,notes=?,updated_at=? WHERE id=?',
+    [name, date, startTime, endTime, durationMinutes, text(p.subject, 'Full syllabus'), text(p.notes), new Date().toISOString(), id],
+  );
+  res.json(await one('SELECT * FROM mock_test_schedules WHERE id=?', [id]));
+}));
+app.patch('/api/mock-schedules/:id', asyncRoute(async (req, res) => {
+  const id = number(req.params.id);
+  const existing = await one('SELECT * FROM mock_test_schedules WHERE id=?', [id]);
+  if (!existing) return notFound(res);
+  const status = ['Scheduled', 'Completed', 'Missed', 'Postponed'].includes(text(req.body.status)) ? text(req.body.status) : existing.status;
+  await run('UPDATE mock_test_schedules SET status=?,updated_at=? WHERE id=?', [status, new Date().toISOString(), id]);
+  res.json(await one('SELECT * FROM mock_test_schedules WHERE id=?', [id]));
+}));
+app.delete('/api/mock-schedules/:id', asyncRoute(async (req, res) => {
+  const result = await run('DELETE FROM mock_test_schedules WHERE id=?', [number(req.params.id)]);
+  if (!result.changes) return notFound(res); res.status(204).end();
+}));
+
 app.get('/api/topic-reviews', asyncRoute(async (req, res) => {
   res.json(await all('SELECT * FROM topic_reviews ORDER BY next_review_date, subject, topic'));
 }));
@@ -402,18 +462,33 @@ app.post('/api/topic-reviews', asyncRoute(async (req, res) => {
     VALUES (?,?,?,?,?,?,?) ON CONFLICT(subject,topic) DO UPDATE SET interval_days=excluded.interval_days,
     next_review_date=excluded.next_review_date,notes=excluded.notes,updated_at=excluded.updated_at`,
   [subject, topic, intervalDays, nextReviewDate, text(req.body.notes), now, now]);
-  res.status(201).json(await one('SELECT * FROM topic_reviews WHERE subject=? AND topic=?', [subject, topic]));
+  const review = await one('SELECT * FROM topic_reviews WHERE subject=? AND topic=?', [subject, topic]);
+  await run('DELETE FROM planner_events WHERE source_review_id=? AND completed=0', [review.id]);
+  await run(
+    'INSERT INTO planner_events (event_date,subject,topic,hours,priority,note,completed,source_review_id,session_type) VALUES (?,?,?,?,?,?,0,?,?)',
+    [nextReviewDate, subject, topic, 1, 2, text(req.body.notes) || 'Spaced revision session', review.id, 'Revision'],
+  );
+  res.status(201).json(review);
 }));
 app.patch('/api/topic-reviews/:id', asyncRoute(async (req, res) => {
   const id = number(req.params.id);
   const review = await one('SELECT * FROM topic_reviews WHERE id=?', [id]);
   if (!review) return notFound(res);
   const reviewedDate = today();
+  const dueEvent = await one('SELECT id FROM planner_events WHERE source_review_id=? AND completed=0 ORDER BY event_date DESC,id DESC LIMIT 1', [id]);
+  if (dueEvent) await savePlannerCompletion(dueEvent.id, true);
+  const nextReviewDate = addDays(reviewedDate, review.interval_days);
   await run('UPDATE topic_reviews SET last_reviewed_date=?,next_review_date=?,updated_at=? WHERE id=?',
-    [reviewedDate, addDays(reviewedDate, review.interval_days), new Date().toISOString(), id]);
+    [reviewedDate, nextReviewDate, new Date().toISOString(), id]);
+  await run('DELETE FROM planner_events WHERE source_review_id=? AND completed=0', [id]);
+  await run(
+    'INSERT INTO planner_events (event_date,subject,topic,hours,priority,note,completed,source_review_id,session_type) VALUES (?,?,?,?,?,?,0,?,?)',
+    [nextReviewDate, review.subject, review.topic, 1, 2, review.notes || 'Spaced revision session', id, 'Revision'],
+  );
   res.json(await one('SELECT * FROM topic_reviews WHERE id=?', [id]));
 }));
 app.delete('/api/topic-reviews/:id', asyncRoute(async (req, res) => {
+  await run('DELETE FROM planner_events WHERE source_review_id=?', [number(req.params.id)]);
   const result = await run('DELETE FROM topic_reviews WHERE id=?', [number(req.params.id)]);
   if (!result.changes) return notFound(res);
   res.status(204).end();
@@ -526,13 +601,15 @@ app.post('/api/daily-logs', asyncRoute(async (req, res) => {
   const p = req.body; const date = text(p.date, today()); const attempted = Math.max(0, Math.floor(number(p.pyqsAttempted)));
   const correct = clamp(Math.floor(number(p.pyqsCorrect)), 0, attempted);
   if (!validateDate(date) || !text(p.subject)) return res.status(400).json({ message: 'Choose a valid date and subject.' });
-  const result = await run('INSERT INTO daily_logs (date,subject,topic,hours,pyqs_attempted,pyqs_correct,accuracy,difficulty) VALUES (?,?,?,?,?,?,?,?)', [date, text(p.subject), text(p.topic), Math.max(0, number(p.hours)), attempted, correct, attempted ? correct / attempted * 100 : 0, text(p.difficulty, 'Medium')]);
+  const sessionType = text(p.sessionType, 'Study') === 'Revision' ? 'Revision' : 'Study';
+  const result = await run('INSERT INTO daily_logs (date,subject,topic,hours,pyqs_attempted,pyqs_correct,accuracy,difficulty,session_type) VALUES (?,?,?,?,?,?,?,?,?)', [date, text(p.subject), text(p.topic), Math.max(0, number(p.hours)), attempted, correct, attempted ? correct / attempted * 100 : 0, text(p.difficulty, 'Medium'), sessionType]);
   res.status(201).json(await one('SELECT * FROM daily_logs WHERE id = ?', [result.id]));
 }));
 app.put('/api/daily-logs/:id', asyncRoute(async (req, res) => {
   const p = req.body; const attempted = Math.max(0, Math.floor(number(p.pyqsAttempted))); const correct = clamp(Math.floor(number(p.pyqsCorrect)), 0, attempted); const date = text(p.date);
   if (!validateDate(date) || !text(p.subject)) return res.status(400).json({ message: 'Choose a valid date and subject.' });
-  const result = await run('UPDATE daily_logs SET date=?,subject=?,topic=?,hours=?,pyqs_attempted=?,pyqs_correct=?,accuracy=?,difficulty=? WHERE id=?', [date, text(p.subject), text(p.topic), Math.max(0, number(p.hours)), attempted, correct, attempted ? correct / attempted * 100 : 0, text(p.difficulty, 'Medium'), number(req.params.id)]);
+  const sessionType = text(p.sessionType, 'Study') === 'Revision' ? 'Revision' : 'Study';
+  const result = await run('UPDATE daily_logs SET date=?,subject=?,topic=?,hours=?,pyqs_attempted=?,pyqs_correct=?,accuracy=?,difficulty=?,session_type=? WHERE id=?', [date, text(p.subject), text(p.topic), Math.max(0, number(p.hours)), attempted, correct, attempted ? correct / attempted * 100 : 0, text(p.difficulty, 'Medium'), sessionType, number(req.params.id)]);
   if (!result.changes) return notFound(res); res.json(await one('SELECT * FROM daily_logs WHERE id=?', [number(req.params.id)]));
 }));
 app.delete('/api/daily-logs/:id', asyncRoute(async (req, res) => { const result = await run('DELETE FROM daily_logs WHERE id=?', [number(req.params.id)]); if (!result.changes) return notFound(res); res.status(204).end(); }));
@@ -579,12 +656,13 @@ app.post('/api/planner-events', asyncRoute(async (req, res) => {
   const linkUrl = text(p.linkUrl);
   const startTime = text(p.startTime);
   const endTime = text(p.endTime);
+  const sessionType = text(p.sessionType, 'Study') === 'Revision' ? 'Revision' : 'Study';
   if (!validateDate(date) || !text(p.subject) || hours <= 0) return res.status(400).json({ message: 'Choose a valid date and subject, and enter estimated study time greater than zero.' });
   if (Boolean(startTime) !== Boolean(endTime) || (startTime && (!validateTime(startTime) || !validateTime(endTime) || endTime <= startTime))) {
     return res.status(400).json({ message: 'Enter both slot times and make sure the end time is after the start time.' });
   }
   if (linkUrl && !isWebUrl(linkUrl)) return res.status(400).json({ message: 'Enter a valid http or https link.' });
-  const result = await run('INSERT INTO planner_events (event_date,subject,topic,hours,priority,note,link_url,start_time,end_time) VALUES (?,?,?,?,?,?,?,?,?)', [date, text(p.subject), text(p.topic), hours, clamp(Math.floor(number(p.priority, 2)), 1, 3), text(p.note), linkUrl, startTime, endTime]);
+  const result = await run('INSERT INTO planner_events (event_date,subject,topic,hours,priority,note,link_url,start_time,end_time,session_type) VALUES (?,?,?,?,?,?,?,?,?,?)', [date, text(p.subject), text(p.topic), hours, clamp(Math.floor(number(p.priority, 2)), 1, 3), text(p.note), linkUrl, startTime, endTime, sessionType]);
   res.status(201).json(await one('SELECT * FROM planner_events WHERE id=?', [result.id]));
 }));
 app.put('/api/planner-events/:id', asyncRoute(async (req, res) => {
@@ -595,6 +673,7 @@ app.put('/api/planner-events/:id', asyncRoute(async (req, res) => {
   const linkUrl = text(p.linkUrl);
   const startTime = text(p.startTime);
   const endTime = text(p.endTime);
+  const sessionType = text(p.sessionType, 'Study') === 'Revision' ? 'Revision' : 'Study';
   if (!validateDate(date) || !text(p.subject) || hours <= 0) return res.status(400).json({ message: 'Choose a valid date and subject, and enter estimated study time greater than zero.' });
   if (Boolean(startTime) !== Boolean(endTime) || (startTime && (!validateTime(startTime) || !validateTime(endTime) || endTime <= startTime))) {
     return res.status(400).json({ message: 'Enter both slot times and make sure the end time is after the start time.' });
@@ -602,10 +681,10 @@ app.put('/api/planner-events/:id', asyncRoute(async (req, res) => {
   if (linkUrl && !isWebUrl(linkUrl)) return res.status(400).json({ message: 'Enter a valid http or https link.' });
   const current = await one('SELECT completed FROM planner_events WHERE id=?', [id]);
   if (!current) return notFound(res);
-  await run('UPDATE planner_events SET event_date=?,subject=?,topic=?,hours=?,priority=?,note=?,link_url=?,start_time=?,end_time=? WHERE id=?', [date, text(p.subject), text(p.topic), hours, clamp(Math.floor(number(p.priority, 2)), 1, 3), text(p.note), linkUrl, startTime, endTime, id]);
+  await run('UPDATE planner_events SET event_date=?,subject=?,topic=?,hours=?,priority=?,note=?,link_url=?,start_time=?,end_time=?,session_type=? WHERE id=?', [date, text(p.subject), text(p.topic), hours, clamp(Math.floor(number(p.priority, 2)), 1, 3), text(p.note), linkUrl, startTime, endTime, sessionType, id]);
   if (current.completed) {
     await savePlannerCompletion(id, true);
-    await run('UPDATE daily_logs SET subject=?,topic=?,hours=? WHERE source_event_id=?', [text(p.subject), text(p.topic), hours, id]);
+    await run('UPDATE daily_logs SET subject=?,topic=?,hours=?,session_type=? WHERE source_event_id=?', [text(p.subject), text(p.topic), hours, sessionType, id]);
   }
   res.json(await one('SELECT * FROM planner_events WHERE id=?', [id]));
 }));

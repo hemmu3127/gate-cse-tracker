@@ -7,13 +7,14 @@ const today = () => toISODate(new Date());
 const SUBJECTS = ['Aptitude Maths', 'Engineering Maths', 'Discrete Maths', 'DBMS', 'OS', 'CN', 'DS', 'Algorithms', 'C Programming', 'Digital Logic', 'COA', 'TOC', 'Compiler Design'];
 const topicSuggestions = (topics, subject) => topics.filter((item) => !subject || item.subject === subject).map((item) => item.topic);
 const blanks = {
-  log: () => ({ date: today(), subject: '', topic: '', hours: '', pyqsAttempted: '', pyqsCorrect: '', difficulty: 'Medium' }),
+  log: () => ({ date: today(), subject: '', topic: '', hours: '', pyqsAttempted: '', pyqsCorrect: '', difficulty: 'Medium', sessionType: 'Study' }),
   mock: () => ({ date: today(), subject: '', topic: '', score: '', accuracy: '', timeTaken: '', weakSubjects: '', sillyMistakes: '', correctAnswers: '', marksObtained: '', wrongAnswers: '', marksLost: '', questionsSkipped: '', timeOfCompletion: '' }),
   practice: () => ({ date: today(), testType: 'DPP', seriesName: '', testName: '', subject: '', topic: '', score: '', maxScore: '', timeTaken: '', notes: '' }),
   dpp: () => ({ dppName: '', seriesName: '', subject: 'Mixed / Full Syllabus', topic: '', dueDate: today(), notes: '' }),
-  event: () => ({ eventDate: today(), subject: '', topic: '', hours: '', startTime: '', endTime: '', priority: '2', note: '', linkUrl: '' }),
+  event: () => ({ eventDate: today(), sessionType: 'Study', subject: '', topic: '', hours: '', startTime: '', endTime: '', priority: '2', note: '', linkUrl: '' }),
   deadline: () => ({ subject: '', topic: '', startDate: '', deadline: today(), notes: '' }),
   note: () => ({ subject: '', topic: '', notes: '', youtubeLinks: '', resourceLinks: '' }),
+  mockSchedule: () => ({ name: '', eventDate: today(), subject: 'Full syllabus', startTime: '09:00', endTime: '12:00', durationMinutes: '180', notes: '' }),
 };
 const navItems = [
   ['dashboard', 'Overview', LayoutDashboard], ['focus', 'Focus sessions', Clock3], ['logs', 'Daily entry', ClipboardList],
@@ -107,7 +108,7 @@ function AuthScreen({ form, setForm, mode, setMode, submitting, onSubmit, error 
 
 export default function App() {
   const [page, setPage] = useState('dashboard');
-  const [data, setData] = useState({ dashboard: {}, logs: [], tests: [], practice: [], dpps: [], events: [], deadlines: [], notes: [], reports: {}, focusSessions: [], topics: [], topicAnalysis: [], topicReviews: [], mockMistakes: [], weeklyGoal: {} });
+  const [data, setData] = useState({ dashboard: {}, logs: [], tests: [], practice: [], dpps: [], events: [], mockSchedules: [], deadlines: [], notes: [], reports: {}, focusSessions: [], topics: [], topicAnalysis: [], topicReviews: [], mockMistakes: [], weeklyGoal: {} });
   const [loading, setLoading] = useState(true); const [error, setError] = useState(''); const [toast, setToast] = useState('');
   const [logSearch, setLogSearch] = useState(''); const [noteSearch, setNoteSearch] = useState('');
   const [session, setSession] = useState(() => getStoredSession());
@@ -123,13 +124,13 @@ export default function App() {
     if (!session) return;
     if (initial) setLoading(true);
     try {
-      const [dashboard, logs, tests, practice, dpps, events, deadlines, notes, reports, focusSessions, topics, topicAnalysis, topicReviews, mockMistakes, weeklyGoal] = await Promise.all([
+      const [dashboard, logs, tests, practice, dpps, events, mockSchedules, deadlines, notes, reports, focusSessions, topics, topicAnalysis, topicReviews, mockMistakes, weeklyGoal] = await Promise.all([
         api('/api/dashboard'), api('/api/daily-logs'), api('/api/mock-tests'), api('/api/practice-tests'),
-        api('/api/pending-dpps'), api('/api/planner-events'), api('/api/topic-deadlines'), api('/api/notes'), api('/api/reports'),
+        api('/api/pending-dpps'), api('/api/planner-events'), api('/api/mock-schedules'), api('/api/topic-deadlines'), api('/api/notes'), api('/api/reports'),
         api('/api/focus-sessions'), api('/api/topics'), api('/api/topic-analysis'), api('/api/topic-reviews'),
         api('/api/mock-mistakes'), api('/api/weekly-goals'),
       ]);
-      setData({ dashboard, logs, tests, practice, dpps, events, deadlines, notes, reports, focusSessions, topics, topicAnalysis, topicReviews, mockMistakes, weeklyGoal }); setError('');
+      setData({ dashboard, logs, tests, practice, dpps, events, mockSchedules, deadlines, notes, reports, focusSessions, topics, topicAnalysis, topicReviews, mockMistakes, weeklyGoal }); setError('');
     } catch (err) {
       const message = err.message || 'Could not connect to the local tracker API.';
       if (message.toLowerCase().includes('authentication') || message.includes('401') || message.toLowerCase().includes('invalid')) {
@@ -199,7 +200,7 @@ export default function App() {
         {page === 'topic-analysis' && <TopicAnalysis topics={data.topicAnalysis} />}
         {page === 'search' && <GlobalSearch data={data} navigate={setPage} />}
         {page === 'tests' && <Tests data={data} topics={data.topics} act={act} remove={remove} toggle={toggle} />}
-        {page === 'planner' && <Planner events={data.events} topics={data.topics} act={act} remove={remove} toggle={toggle} setError={setError} />}
+        {page === 'planner' && <Planner events={data.events} mockSchedules={data.mockSchedules} topics={data.topics} act={act} remove={remove} toggle={toggle} setError={setError} />}
         {page === 'notes' && <Notes notes={data.notes} topics={data.topics} act={act} remove={remove} search={noteSearch} setSearch={setNoteSearch} />}
         {page === 'reports' && <Reports reports={data.reports} data={data} />}
       </div>}
@@ -285,6 +286,59 @@ function Accountability({ reviews, weeklyGoal, topics, act }) {
     </div>
   </section>;
 }
+function MockCalendar({ mockSchedules = [], navigate }) {
+  const [visibleMonth, setVisibleMonth] = useState(() => {
+    const date = new Date();
+    return new Date(date.getFullYear(), date.getMonth(), 1);
+  });
+  const [selectedDate, setSelectedDate] = useState(today());
+  const monthName = visibleMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+  const first = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
+  const gridStart = new Date(first.getFullYear(), first.getMonth(), first.getDate() - ((first.getDay() + 6) % 7));
+  const days = Array.from({ length: 42 }, (_, index) => {
+    const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
+    const iso = toISODate(date);
+    return {
+      date,
+      iso,
+      inMonth: date.getMonth() === visibleMonth.getMonth(),
+      items: mockSchedules.filter((item) => item.event_date === iso),
+    };
+  });
+  const moveMonth = (amount) => setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() + amount, 1));
+  const dayItems = mockSchedules.filter((item) => item.event_date === selectedDate);
+  return <section className="panel dashboard-mock-calendar">
+    <SectionTitle eyebrow="SPECIAL CALENDAR" title="Mock test schedule" action={<button className="text-link" type="button" onClick={() => navigate('planner')}>Manage mocks <ChevronRight size={14} /></button>} />
+    <div className="dashboard-mock-calendar-layout">
+      <div className="dashboard-mock-month">
+        <div className="dashboard-mock-toolbar">
+          <b>{monthName}</b>
+          <div>
+            <button className="icon-btn" type="button" onClick={() => moveMonth(-1)} aria-label="Previous mock calendar month"><ChevronLeft size={16} /></button>
+            <button className="secondary-btn" type="button" onClick={() => { const date = new Date(); setVisibleMonth(new Date(date.getFullYear(), date.getMonth(), 1)); setSelectedDate(today()); }}>Today</button>
+            <button className="icon-btn" type="button" onClick={() => moveMonth(1)} aria-label="Next mock calendar month"><ChevronRight size={16} /></button>
+          </div>
+        </div>
+        <div className="dashboard-mock-grid dashboard-mock-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}</div>
+        <div className="dashboard-mock-grid">
+          {days.map(({ date, iso, inMonth, items }) => <button key={iso} type="button" className={`dashboard-mock-day ${inMonth ? '' : 'outside-month'} ${selectedDate === iso ? 'selected' : ''} ${iso === today() ? 'is-today' : ''}`} onClick={() => setSelectedDate(iso)}>
+            <span>{date.getDate()}</span>
+            {items.slice(0, 2).map((item) => <i key={item.id} className={item.status === 'Completed' ? 'completed' : ''}>{item.name}</i>)}
+            {items.length > 2 && <small>+{items.length - 2}</small>}
+          </button>)}
+        </div>
+      </div>
+      <aside className="dashboard-mock-agenda">
+        <p className="eyebrow">SELECTED DATE</p>
+        <h4>{shortDate(selectedDate)}</h4>
+        {dayItems.length ? dayItems.map((item) => <article className="dashboard-mock-agenda-item" key={item.id}>
+          <div><b>{item.name}</b><span>{item.start_time && item.end_time ? `${formatTime(item.start_time)} – ${formatTime(item.end_time)} · ` : ''}{item.subject || 'Full syllabus'}</span>{item.notes && <small>{item.notes}</small>}</div>
+          <strong className={item.status === 'Completed' ? 'complete' : ''}>{item.status}</strong>
+        </article>) : <Empty title="No mock scheduled" detail="Choose another date or add one in the planner." />}
+      </aside>
+    </div>
+  </section>;
+}
 function Dashboard({ data, navigate, act, topics }) {
   const [gateDate, setGateDate] = useState(data.dashboard?.gateExamDate || '2027-02-01');
   const [agendaDate, setAgendaDate] = useState(today());
@@ -305,6 +359,7 @@ function Dashboard({ data, navigate, act, topics }) {
       <article className="streak-card"><div className="highlight-icon streak-icon"><Flame size={20} /></div><div><span className="highlight-kicker">CURRENT STREAK</span><strong>{stats.streak || 0} <small>days</small></strong><p>{streakMessage}</p></div></article>
       <article className="gate-countdown-card"><div className="highlight-icon gate-icon"><Target size={20} /></div><div className="gate-count-copy"><span className="highlight-kicker">GATE EXAM COUNTDOWN</span><strong>{data.dashboard?.daysToGate > 0 ? data.dashboard.daysToGate : data.dashboard?.daysToGate === 0 ? 'Today' : 'Completed'}</strong><p>{shortDate(data.dashboard?.gateExamDate)}</p></div><form className="gate-date-control" onSubmit={(event) => { event.preventDefault(); act(() => send('/api/settings/gate-date', 'PUT', { date: gateDate }), 'GATE exam date updated'); }}><label htmlFor="gate-date">Exam date</label><input id="gate-date" type="date" value={gateDate} onChange={(event) => setGateDate(event.target.value)} /><button className="secondary-btn">Save date</button></form></article>
     </section>
+    <MockCalendar mockSchedules={data.mockSchedules} navigate={navigate} />
     <section className="stats-grid"><StatCard icon={Clock3} label="Study log hours" value={`${fmt(stats.totalHours, 2)}h`} note="Daily entries & planner" tone="violet" /><StatCard icon={Play} label="Focus timer hours" value={`${fmt(stats.focusHours, 2)}h`} note={`${stats.focusSessionsToday || 0} today · ${stats.focusMinutesToday || 0} min`} tone="cyan" /><StatCard icon={BookOpen} label="PYQs practiced" value={stats.totalPyqs || 0} note="Questions" tone="cyan" /><StatCard icon={Target} label="Question accuracy" value={`${fmt(stats.averageAccuracy)}%`} note="Overall" tone="green" /><StatCard icon={Trophy} label="Mock tests" value={stats.mockTestsCount || 0} note={`Avg ${fmt(stats.averageScore)} marks`} tone="amber" /><StatCard icon={ClipboardList} label="Practice tests" value={stats.practiceTestsCount || 0} note="DPPs & tests" tone="pink" /></section>
     <Accountability reviews={data.topicReviews} weeklyGoal={data.weeklyGoal} topics={topics} act={act} />
     <section className="content-grid">
@@ -482,7 +537,7 @@ function FocusSessions({ focus, setFocus, sessions, topics, events, act, setErro
     <div className="panel"><SectionTitle eyebrow="SAVED ACTIVITY" title={`${filteredSessions.length} completed focus sessions`} /><div className="record-filters"><Field label="Subject" name="sessionSubject" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} options={['All subjects', ...new Set(sessions.map((item) => item.subject).filter(Boolean))]} /><Field label="From" name="fromDate" type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} /><Field label="To" name="toDate" type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} /></div>{filteredSessions.length ? <div className="focus-history-list">{filteredSessions.map((item) => <div className="focus-history-row" key={item.id}><span className="focus-history-clock"><Clock3 size={15} /></span><div><b>{item.topic || 'Focus session'}</b><small>{item.subject} · {shortDate(item.date)}</small></div><strong>{item.duration_minutes} min</strong></div>)}</div> : <Empty title="No matching focus sessions" detail="Complete a timer or adjust the filters." />}</div>
   </>;
 }
-function LogTable({ logs, compact = false, onDelete, onEdit }) { return <div className="table-wrap"><table><thead><tr><th>Date</th><th>Subject / topic</th><th>Study</th><th>PYQs</th><th>Accuracy</th>{!compact && <th />}</tr></thead><tbody>{logs.map((log) => <tr key={log.id}><td>{shortDate(log.date)}</td><td><b>{log.subject}</b><small className="cell-sub">{log.topic || '—'}</small></td><td>{fmt(log.hours, 2)}h</td><td>{Number(log.pyqs_correct || 0)} / {Number(log.pyqs_attempted || 0)}</td><td><span className={`accuracy-pill ${Number(log.accuracy) >= 70 ? 'good' : Number(log.accuracy) < 50 ? 'low' : ''}`}>{fmt(log.accuracy)}%</span></td>{!compact && <td className="row-actions">{onEdit && <EditButton label="daily entry" onClick={() => onEdit(log)} />}{onDelete && <button className="row-action danger" aria-label="Delete log" onClick={() => onDelete(log.id)}><Trash2 size={15} /></button>}</td>}</tr>)}</tbody></table></div>; }
+function LogTable({ logs, compact = false, onDelete, onEdit }) { return <div className="table-wrap"><table><thead><tr><th>Date</th><th>Subject / topic</th><th>Session</th><th>Study</th><th>PYQs</th><th>Accuracy</th>{!compact && <th />}</tr></thead><tbody>{logs.map((log) => <tr key={log.id}><td>{shortDate(log.date)}</td><td><b>{log.subject}</b><small className="cell-sub">{log.topic || '—'}</small></td><td><span className={`subject-tag ${log.session_type === 'Revision' ? 'revision-tag' : ''}`}>{log.session_type || 'Study'}</span></td><td>{fmt(log.hours, 2)}h</td><td>{Number(log.pyqs_correct || 0)} / {Number(log.pyqs_attempted || 0)}</td><td><span className={`accuracy-pill ${Number(log.accuracy) >= 70 ? 'good' : Number(log.accuracy) < 50 ? 'low' : ''}`}>{fmt(log.accuracy)}%</span></td>{!compact && <td className="row-actions">{onEdit && <EditButton label="daily entry" onClick={() => onEdit(log)} />}{onDelete && <button className="row-action danger" aria-label="Delete log" onClick={() => onDelete(log.id)}><Trash2 size={15} /></button>}</td>}</tr>)}</tbody></table></div>; }
 function MockTable({ tests, onDelete, onEdit }) { return <div className="table-wrap"><table><thead><tr><th>Date</th><th>Subject / topic</th><th>Score</th><th>Accuracy</th><th>Time</th><th>Weak subjects</th>{(onDelete || onEdit) && <th />}</tr></thead><tbody>{tests.map((test) => <tr key={test.id}><td>{shortDate(test.date)}</td><td><b>{test.subject || 'Full syllabus'}</b><small className="cell-sub">{test.topic || '—'}</small></td><td><b>{fmt(test.score)}</b></td><td><span className="accuracy-pill">{fmt(test.accuracy)}%</span></td><td>{fmt(test.time_taken ?? test.timeTaken, 0)} min</td><td>{test.weak_subjects || test.weakSubjects || '—'}</td>{(onDelete || onEdit) && <td className="row-actions">{onEdit && <EditButton label="mock test" onClick={() => onEdit(test)} />}{onDelete && <button className="row-action danger" aria-label="Delete test" onClick={() => onDelete(test.id)}><Trash2 size={15} /></button>}</td>}</tr>)}</tbody></table></div>; }
 function Field({ label, name, value, onChange, type = 'text', placeholder, required, min, max, step, options, suggestions, className = '' }) {
   const listId = useId();
@@ -496,7 +551,7 @@ function Logs({ logs, deadlines, topics, act, remove, toggle, search, setSearch 
   const change = (e) => setForm((old) => ({ ...old, [e.target.name]: e.target.value }));
   const changeDeadline = (e) => setDeadline((old) => ({ ...old, [e.target.name]: e.target.value }));
   const editLog = (log) => {
-    setForm({ date: log.date, subject: log.subject || '', topic: log.topic || '', hours: String(log.hours ?? ''), pyqsAttempted: String(log.pyqs_attempted ?? ''), pyqsCorrect: String(log.pyqs_correct ?? ''), difficulty: log.difficulty || 'Medium' });
+    setForm({ date: log.date, subject: log.subject || '', topic: log.topic || '', hours: String(log.hours ?? ''), pyqsAttempted: String(log.pyqs_attempted ?? ''), pyqsCorrect: String(log.pyqs_correct ?? ''), difficulty: log.difficulty || 'Medium', sessionType: log.session_type || 'Study' });
     setEditingLogId(log.id);
     scrollToForm('.daily-entry-form');
   };
@@ -526,7 +581,7 @@ function Logs({ logs, deadlines, topics, act, remove, toggle, search, setSearch 
   const upcoming = [...deadlines].sort((a, b) => a.deadline.localeCompare(b.deadline));
   return <><Intro title="Turn focused time into visible progress." text="Record study sessions, track syllabus milestones, and keep your next deadlines visible." icon={Clock3} count={`${fmt(logs.reduce((sum, row) => sum + Number(row.hours || 0), 0), 2)}h`} suffix="logged" /><div className="split-layout">
     <Form title={editingLogId ? 'Edit daily entry' : 'Log a study session'} eyebrow={editingLogId ? 'UPDATE DAILY ENTRY' : 'DAILY ENTRY'} onSubmit={saveLog} submit={editingLogId ? 'Save changes' : 'Save entry'} className="daily-entry-form">
-      <Field label="Study date" type="date" name="date" value={form.date} onChange={change} required /><Field label="Subject" name="subject" value={form.subject} onChange={change} suggestions={SUBJECTS} placeholder="Choose or type a subject" required /><Field label="Topic" name="topic" value={form.topic} onChange={change} suggestions={topicSuggestions(topics, form.subject)} placeholder="Choose or type a saved topic" /><Field label="Study time (hours)" type="number" name="hours" value={form.hours} onChange={change} min="0" step="any" placeholder="e.g. 1.35" /><Field label="PYQs attempted" type="number" name="pyqsAttempted" value={form.pyqsAttempted} onChange={change} min="0" placeholder="20" /><Field label="PYQs correct" type="number" name="pyqsCorrect" value={form.pyqsCorrect} onChange={change} min="0" placeholder="15" /><Field label="Difficulty" name="difficulty" value={form.difficulty} onChange={change} options={['Easy', 'Medium', 'Hard']} />
+      <Field label="Study date" type="date" name="date" value={form.date} onChange={change} required /><Field label="Session type" name="sessionType" value={form.sessionType} onChange={change} options={['Study', 'Revision']} /><Field label="Subject" name="subject" value={form.subject} onChange={change} suggestions={SUBJECTS} placeholder="Choose or type a subject" required /><Field label="Topic" name="topic" value={form.topic} onChange={change} suggestions={topicSuggestions(topics, form.subject)} placeholder="Choose or type a saved topic" /><Field label="Study time (hours)" type="number" name="hours" value={form.hours} onChange={change} min="0" step="any" placeholder="e.g. 1.35" /><Field label="PYQs attempted" type="number" name="pyqsAttempted" value={form.pyqsAttempted} onChange={change} min="0" placeholder="20" /><Field label="PYQs correct" type="number" name="pyqsCorrect" value={form.pyqsCorrect} onChange={change} min="0" placeholder="15" /><Field label="Difficulty" name="difficulty" value={form.difficulty} onChange={change} options={['Easy', 'Medium', 'Hard']} />
       {editingLogId && <button type="button" className="secondary-btn" onClick={() => { setEditingLogId(null); setForm(blanks.log()); }}>Cancel editing</button>}
     </Form><div className="panel log-history"><SectionTitle eyebrow="YOUR ACTIVITY" title={`${filtered.length} study sessions`} action={<div className="search-box"><Search size={15} /><input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search logs" /></div>} /><div className="record-filters"><Field label="Subject" name="logSubject" value={logSubject} onChange={(e) => setLogSubject(e.target.value)} options={['All subjects', ...logSubjects]} /><Field label="From" name="fromDate" type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} /><Field label="To" name="toDate" type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} /></div>{filtered.length ? <LogTable logs={filtered} onEdit={editLog} onDelete={(id) => remove(`/api/daily-logs/${id}`, 'Study log')} /> : <Empty title="No matching study sessions" detail="Log your first session or adjust the filters." />}</div></div>
     <section className="split-layout deadline-layout"><div className="panel"><SectionTitle eyebrow="SYLLABUS MILESTONES" title="Topic deadlines" action={<span className="count-badge">{deadlines.filter((item) => !item.completed).length} active</span>} />
@@ -628,8 +683,9 @@ function Tests({ data, topics, act, remove, toggle }) {
     </section>
   </>;
 }
-function Planner({ events, topics, act, remove, toggle, setError }) {
-  const [form, setForm] = useState(blanks.event); const [selectedDate, setSelectedDate] = useState(today());
+function Planner({ events, mockSchedules, topics, act, remove, toggle, setError }) {
+  const [form, setForm] = useState(blanks.event); const [mockForm, setMockForm] = useState(blanks.mockSchedule); const [editingMockId, setEditingMockId] = useState(null);
+  const [selectedDate, setSelectedDate] = useState(today());
   const [visibleMonth, setVisibleMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
   const [editingId, setEditingId] = useState(null); const [subjectFilter, setSubjectFilter] = useState('All subjects'); const [selectedEvent, setSelectedEvent] = useState(null);
   const change = (e) => setForm((old) => ({ ...old, [e.target.name]: e.target.value }));
@@ -638,13 +694,51 @@ function Planner({ events, topics, act, remove, toggle, setError }) {
   const monthName = visibleMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   const first = new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1);
   const gridStart = new Date(first.getFullYear(), first.getMonth(), first.getDate() - ((first.getDay() + 6) % 7));
-  const days = Array.from({ length: 42 }, (_, i) => { const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i); const iso = toISODate(date); return { date, iso, inMonth: date.getMonth() === visibleMonth.getMonth(), items: filteredEvents.filter((event) => event.event_date === iso) }; });
+  const mockItems = mockSchedules.map((item) => ({
+    ...item,
+    eventDate: item.event_date,
+    topic: item.name,
+    subject: item.subject || 'Full syllabus',
+    hours: Number(item.duration_minutes || 180) / 60,
+    start_time: item.start_time,
+    end_time: item.end_time,
+    completed: item.status === 'Completed',
+    isMock: true,
+  }));
+  const days = Array.from({ length: 42 }, (_, i) => {
+    const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + i);
+    const iso = toISODate(date);
+    const studyItems = filteredEvents.filter((event) => event.event_date === iso);
+    const scheduledMocks = mockItems.filter((item) => item.event_date === iso);
+    return { date, iso, inMonth: date.getMonth() === visibleMonth.getMonth(), items: [...studyItems, ...scheduledMocks] };
+  });
   const moveMonth = (amount) => setVisibleMonth((month) => new Date(month.getFullYear(), month.getMonth() + amount, 1));
+  const changeMock = (event) => setMockForm((old) => ({ ...old, [event.target.name]: event.target.value }));
+  const saveMockSchedule = (event) => {
+    event.preventDefault();
+    act(async () => {
+      await send(editingMockId ? `/api/mock-schedules/${editingMockId}` : '/api/mock-schedules', editingMockId ? 'PUT' : 'POST', mockForm);
+      setMockForm(blanks.mockSchedule());
+      setEditingMockId(null);
+    }, editingMockId ? 'Mock calendar event updated' : 'Mock calendar event scheduled');
+  };
+  const editMockSchedule = (item) => {
+    setEditingMockId(item.id);
+    setMockForm({
+      name: item.name || '',
+      eventDate: item.event_date || today(),
+      subject: item.subject || 'Full syllabus',
+      startTime: item.start_time || '',
+      endTime: item.end_time || '',
+      durationMinutes: String(item.duration_minutes || 180),
+      notes: item.notes || '',
+    });
+  };
   const editEvent = (event) => {
     setSelectedEvent(event);
     setSelectedDate(event.event_date);
     setEditingId(event.id);
-    setForm({ eventDate: event.event_date, subject: event.subject, topic: event.topic || '', hours: String(event.hours || ''), startTime: event.start_time || '', endTime: event.end_time || '', priority: String(event.priority || 2), note: event.note || '', linkUrl: event.link_url || '' });
+    setForm({ eventDate: event.event_date, sessionType: event.session_type || (event.source_review_id ? 'Revision' : 'Study'), subject: event.subject, topic: event.topic || '', hours: String(event.hours || ''), startTime: event.start_time || '', endTime: event.end_time || '', priority: String(event.priority || 2), note: event.note || '', linkUrl: event.link_url || '' });
   };
   const saveEvent = (event) => {
     event.preventDefault();
@@ -665,16 +759,40 @@ function Planner({ events, topics, act, remove, toggle, setError }) {
   };
   return <><Intro title="Make space for the work that matters." text="Plan sessions with a realistic time estimate. Marking one complete automatically adds it to your daily study activity." icon={CalendarDays} count={events.filter((event) => !event.completed).length} suffix="sessions to do" />
     <div className="panel planner-filter"><Field label="Show subject" name="subjectFilter" value={subjectFilter} onChange={(event) => setSubjectFilter(event.target.value)} options={['All subjects', ...new Set(events.map((item) => item.subject).filter(Boolean))]} /></div>
+    <section className="panel mock-calendar-panel">
+      <SectionTitle eyebrow="SPECIAL CALENDAR" title="Mock test calendar" action={<span className="count-badge">{mockSchedules.filter((item) => item.status !== 'Completed').length} upcoming</span>} />
+      <form className="inline-form mock-schedule-form" onSubmit={saveMockSchedule}>
+        <Field label="Mock name" name="name" value={mockForm.name} onChange={changeMock} placeholder="e.g. GATE Mock 04" required />
+        <Field label="Mock date" name="eventDate" type="date" value={mockForm.eventDate} onChange={changeMock} required />
+        <Field label="Subject" name="subject" value={mockForm.subject} onChange={changeMock} suggestions={['Full syllabus', ...SUBJECTS]} placeholder="Full syllabus" />
+        <Field label="Start time" name="startTime" type="time" value={mockForm.startTime} onChange={changeMock} />
+        <Field label="End time" name="endTime" type="time" value={mockForm.endTime} onChange={changeMock} />
+        <Field label="Duration (minutes)" name="durationMinutes" type="number" min="1" max="1440" value={mockForm.durationMinutes} onChange={changeMock} />
+        <Field label="Notes" name="notes" value={mockForm.notes} onChange={changeMock} placeholder="Source, attempt goal, or reminder" />
+        <button className="primary-btn add-dpp"><Plus size={16} />{editingMockId ? 'Save mock' : 'Schedule mock'}</button>
+        {editingMockId && <button type="button" className="secondary-btn" onClick={() => { setEditingMockId(null); setMockForm(blanks.mockSchedule()); }}>Cancel</button>}
+      </form>
+      {mockSchedules.length ? <div className="todo-list mock-schedule-list">{[...mockSchedules].sort((a, b) => `${a.event_date}${a.start_time}`.localeCompare(`${b.event_date}${b.start_time}`)).map((item) => {
+        const overdue = item.status === 'Scheduled' && item.event_date < today();
+        return <div className={`todo-item mock-schedule-item ${item.status === 'Completed' ? 'is-done' : ''}`} key={item.id}>
+          <button className="check-button" type="button" onClick={() => act(() => send(`/api/mock-schedules/${item.id}`, 'PATCH', { status: item.status === 'Completed' ? 'Scheduled' : 'Completed' }), item.status === 'Completed' ? 'Mock moved back to scheduled' : 'Mock marked complete')} aria-label="Toggle mock complete"><Check size={14} /></button>
+          <div className="todo-copy"><b>{item.name}</b><span>{shortDate(item.event_date)} · {item.subject || 'Full syllabus'}{item.start_time && item.end_time ? ` · ${formatTime(item.start_time)} – ${formatTime(item.end_time)}` : ''}{item.notes ? ` · ${item.notes}` : ''}</span></div>
+          <strong className={`deadline-status ${overdue ? 'overdue' : ''}`}>{overdue ? 'Overdue' : item.status}</strong>
+          <EditButton label="mock calendar event" onClick={() => editMockSchedule(item)} />
+          <button className="row-action danger" type="button" onClick={() => remove(`/api/mock-schedules/${item.id}`, 'Mock calendar event')} aria-label="Delete mock calendar event"><Trash2 size={15} /></button>
+        </div>;
+      })}</div> : <Empty title="No mock tests scheduled" detail="Schedule a full-length mock above to make it visible in the calendar." />}
+    </section>
     <div className="calendar-layout">
     <div className="panel month-panel"><div className="month-toolbar"><div><p className="eyebrow">YOUR STUDY MONTH</p><h2>{monthName}</h2></div><div className="month-actions"><button className="secondary-btn" onClick={() => { const d = new Date(); setVisibleMonth(new Date(d.getFullYear(), d.getMonth(), 1)); setSelectedDate(today()); setSelectedEvent(null); }}><CalendarDays size={15} />Today</button><button className="icon-btn" onClick={() => moveMonth(-1)} aria-label="Previous month"><ChevronLeft size={17} /></button><button className="icon-btn" onClick={() => moveMonth(1)} aria-label="Next month"><ChevronRight size={17} /></button></div></div>
-      <div className="month-grid month-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <div key={day}>{day}</div>)}</div><div className="month-grid">{days.map(({ date, iso, inMonth, items }) => <button key={iso} className={`month-day ${inMonth ? '' : 'outside-month'} ${selectedDate === iso ? 'selected' : ''} ${iso === today() ? 'is-today' : ''}`} onClick={() => { setSelectedDate(iso); setSelectedEvent(null); setForm((old) => ({ ...old, eventDate: iso })); }}><span className="month-day-number">{date.getDate()}</span>{items.slice(0, 2).map((item) => <span key={item.id} className={`month-event ${item.completed ? 'event-done' : ''}`}>{item.start_time ? `${formatTime(item.start_time)} · ` : ''}{item.topic || item.subject}</span>)}{items.length > 2 && <small className="more-events">+{items.length - 2} more</small>}</button>)}</div>
+      <div className="month-grid month-weekdays">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <div key={day}>{day}</div>)}</div><div className="month-grid">{days.map(({ date, iso, inMonth, items }) => <button key={iso} className={`month-day ${inMonth ? '' : 'outside-month'} ${selectedDate === iso ? 'selected' : ''} ${iso === today() ? 'is-today' : ''}`} onClick={() => { setSelectedDate(iso); setSelectedEvent(null); setForm((old) => ({ ...old, eventDate: iso })); setMockForm((old) => ({ ...old, eventDate: iso })); }}><span className="month-day-number">{date.getDate()}</span>{items.slice(0, 2).map((item) => <span key={`${item.isMock ? 'mock' : 'plan'}-${item.id}`} className={`month-event ${item.completed ? 'event-done' : ''} ${(item.source_review_id || item.session_type === 'Revision') ? 'revision-event' : ''} ${item.isMock ? 'mock-event' : ''}`}>{item.isMock ? 'Mock: ' : (item.source_review_id || item.session_type === 'Revision') ? 'Revision: ' : 'Study: '}{item.start_time ? `${formatTime(item.start_time)} · ` : ''}{item.topic || item.subject}</span>)}{items.length > 2 && <small className="more-events">+{items.length - 2} more</small>}</button>)}</div>
       <div className="selected-day-heading"><div className="calendar-date-icon"><CalendarDays size={19} /></div><div><b>{shortDate(selectedDate)}</b><span>{dayEvents.length} planned {dayEvents.length === 1 ? 'session' : 'sessions'} · click a block for full details</span></div></div>{dayEvents.length ? <div className="event-list">{dayEvents.map((event) => <PlannerEvent key={event.id} event={event} toggle={toggle} remove={remove} onSelect={() => setSelectedEvent(event)} onEdit={() => editEvent(event)} />)}</div> : <Empty title="A little breathing room" detail="No sessions planned for this day. Add one in the form to the right." />}
-      {selectedEvent && <article className="selected-event-detail"><div><span>PLANNER SESSION DETAILS</span><strong>{selectedEvent.topic || selectedEvent.subject}</strong></div><dl><div><dt>Subject</dt><dd>{selectedEvent.subject}</dd></div><div><dt>Date</dt><dd>{shortDate(selectedEvent.event_date)}</dd></div><div><dt>Time slot</dt><dd>{selectedEvent.start_time && selectedEvent.end_time ? `${formatTime(selectedEvent.start_time)} – ${formatTime(selectedEvent.end_time)}` : 'Not set'}</dd></div><div><dt>Estimated time</dt><dd>{fmt(selectedEvent.hours)} hours</dd></div><div><dt>Status</dt><dd>{selectedEvent.completed ? 'Completed and added to daily entry' : 'Planned'}</dd></div></dl>{selectedEvent.note && <p>{selectedEvent.note}</p>}{selectedEvent.link_url && <a className="agenda-resource-link" href={selectedEvent.link_url} target="_blank" rel="noopener noreferrer"><Link2 size={14} />Open study link</a>}<button className="secondary-btn" type="button" onClick={() => editEvent(selectedEvent)}>Edit this session</button></article>}
+      {selectedEvent && <article className="selected-event-detail"><div><span>PLANNER SESSION DETAILS</span><strong>{selectedEvent.topic || selectedEvent.subject}</strong></div><dl><div><dt>Session type</dt><dd>{selectedEvent.session_type || (selectedEvent.source_review_id ? 'Revision' : 'Study')}</dd></div><div><dt>Subject</dt><dd>{selectedEvent.subject}</dd></div><div><dt>Date</dt><dd>{shortDate(selectedEvent.event_date)}</dd></div><div><dt>Time slot</dt><dd>{selectedEvent.start_time && selectedEvent.end_time ? `${formatTime(selectedEvent.start_time)} – ${formatTime(selectedEvent.end_time)}` : 'Not set'}</dd></div><div><dt>Estimated time</dt><dd>{fmt(selectedEvent.hours)} hours</dd></div><div><dt>Status</dt><dd>{selectedEvent.completed ? 'Completed and added to daily entry' : 'Planned'}</dd></div></dl>{selectedEvent.note && <p>{selectedEvent.note}</p>}{selectedEvent.link_url && <a className="agenda-resource-link" href={selectedEvent.link_url} target="_blank" rel="noopener noreferrer"><Link2 size={14} />Open study link</a>}<button className="secondary-btn" type="button" onClick={() => editEvent(selectedEvent)}>Edit this session</button></article>}
     </div>
-    <Form title={editingId ? 'Update study session' : 'Plan a study session'} eyebrow={editingId ? 'EDIT CALENDAR BLOCK' : 'ADD TO CALENDAR'} onSubmit={saveEvent} submit={editingId ? 'Save changes' : 'Add to planner'}><Field label="Date" name="eventDate" type="date" value={form.eventDate} onChange={change} required /><Field label="Subject" name="subject" value={form.subject} onChange={change} suggestions={SUBJECTS} placeholder="Choose or type a subject" required /><Field label="Topic" name="topic" value={form.topic} onChange={change} suggestions={topicSuggestions(topics, form.subject)} placeholder="Choose or type a topic" /><Field label="Start time (optional)" name="startTime" type="time" value={form.startTime} onChange={change} required={Boolean(form.endTime)} /><Field label="End time (optional)" name="endTime" type="time" value={form.endTime} onChange={change} required={Boolean(form.startTime)} /><Field label="Estimated study time (hours)" name="hours" type="number" value={form.hours} onChange={change} min="0" step="0.25" placeholder="e.g. 1.5" required /><Field label="Priority" name="priority" value={form.priority} onChange={change} options={['1', '2', '3']} /><Field label="Study link (optional)" name="linkUrl" type="url" value={form.linkUrl} onChange={change} placeholder="https://..." /><Field label="Note" name="note" value={form.note} onChange={change} placeholder="What will success look like?" />{editingId && <button className="secondary-btn" type="button" onClick={() => { setEditingId(null); setSelectedEvent(null); setForm({ ...blanks.event(), eventDate: selectedDate }); }}>Cancel editing</button>}</Form>
+    <Form title={editingId ? 'Update calendar session' : 'Plan a calendar session'} eyebrow={editingId ? 'EDIT CALENDAR BLOCK' : 'ADD TO CALENDAR'} onSubmit={saveEvent} submit={editingId ? 'Save changes' : 'Add to planner'}><Field label="Date" name="eventDate" type="date" value={form.eventDate} onChange={change} required /><Field label="Session type" name="sessionType" value={form.sessionType} onChange={change} options={['Study', 'Revision']} /><Field label="Subject" name="subject" value={form.subject} onChange={change} suggestions={SUBJECTS} placeholder="Choose or type a subject" required /><Field label="Topic" name="topic" value={form.topic} onChange={change} suggestions={topicSuggestions(topics, form.subject)} placeholder="Choose or type a topic" /><Field label="Start time (optional)" name="startTime" type="time" value={form.startTime} onChange={change} required={Boolean(form.endTime)} /><Field label="End time (optional)" name="endTime" type="time" value={form.endTime} onChange={change} required={Boolean(form.startTime)} /><Field label="Estimated study time (hours)" name="hours" type="number" value={form.hours} onChange={change} min="0" step="0.25" placeholder="e.g. 1.5" required /><Field label="Priority" name="priority" value={form.priority} onChange={change} options={['1', '2', '3']} /><Field label="Study link (optional)" name="linkUrl" type="url" value={form.linkUrl} onChange={change} placeholder="https://..." /><Field label="Note" name="note" value={form.note} onChange={change} placeholder="What will success look like?" />{editingId && <button className="secondary-btn" type="button" onClick={() => { setEditingId(null); setSelectedEvent(null); setForm({ ...blanks.event(), eventDate: selectedDate }); }}>Cancel editing</button>}</Form>
   </div></>;
 }
-function PlannerEvent({ event, toggle, remove, onSelect, onEdit }) { return <div className={`planner-event ${event.completed ? 'is-done' : ''}`}><button className="check-button" onClick={() => toggle(`/api/planner-events/${event.id}`, event.completed)} aria-label="Toggle complete"><Check size={14} /></button><button className="event-details" onClick={onSelect}><b>{event.subject} <span className={`priority priority-${event.priority}`}>P{event.priority}</span></b><span>{event.start_time && event.end_time ? `${formatTime(event.start_time)} – ${formatTime(event.end_time)} · ` : ''}{event.topic || 'Study session'} · {fmt(event.hours)}h estimated</span></button><button className="row-action" onClick={onEdit} aria-label="Edit planner session"><FileText size={15} /></button><button className="row-action danger" onClick={() => remove(`/api/planner-events/${event.id}`, 'Planner event')} aria-label="Delete event"><Trash2 size={15} /></button></div>; }
+function PlannerEvent({ event, toggle, remove, onSelect, onEdit }) { const sessionType = event.session_type || (event.source_review_id ? 'Revision' : 'Study'); return <div className={`planner-event ${event.completed ? 'is-done' : ''}`}><button className="check-button" onClick={() => toggle(`/api/planner-events/${event.id}`, event.completed)} aria-label="Toggle complete"><Check size={14} /></button><button className="event-details" onClick={onSelect}><b>{sessionType} · {event.subject} <span className={`priority priority-${event.priority}`}>P{event.priority}</span></b><span>{event.start_time && event.end_time ? `${formatTime(event.start_time)} – ${formatTime(event.end_time)} · ` : ''}{event.topic || `${sessionType} session`} · {fmt(event.hours)}h estimated</span></button><button className="row-action" onClick={onEdit} aria-label="Edit planner session"><FileText size={15} /></button><button className="row-action danger" onClick={() => remove(`/api/planner-events/${event.id}`, 'Planner event')} aria-label="Delete event"><Trash2 size={15} /></button></div>; }
 function Notes({ notes, topics, act, remove, search, setSearch }) {
   const [form, setForm] = useState(blanks.note); const [editingId, setEditingId] = useState(null);
   const change = (e) => setForm((old) => ({ ...old, [e.target.name]: e.target.value }));
